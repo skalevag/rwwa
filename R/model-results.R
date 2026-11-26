@@ -62,6 +62,12 @@ mdl_ests <- function(mdl, cov_f, cov_cf, ev, rp = NA) {
   }
   
   return(c(mdl$par, "disp" = disp, "event_magnitude" = ev,  "ex_prob" = ep, "return_period" = rp, changes, "aic" = aic(mdl), rsquared(mdl)))
+
+  # get correlations between all variables
+  rho <- cor(mdl$data[,c(mdl$varnm, mdl$covnm)])
+  corrs <- setNames(rho[upper.tri(rho)], paste0("corr_",outer(rownames(rho), colnames(rho), paste, sep = ".")[upper.tri(rho)]))
+  
+  return(c(mdl$par, "disp" = disp, "event_magnitude" = ev,  "ex_prob" = ep, "return_period" = rp, changes, corrs, "aic" = aic(mdl), rsquared(mdl)))
 }
 
 
@@ -85,6 +91,9 @@ mdl_ests <- function(mdl, cov_f, cov_cf, ev, rp = NA) {
 boot_ci <- function(mdl, cov_f, cov_cf, ev, rp = NA, seed = 42, nsamp = 500, ci = 0.95, return_sample = F) {
 
   alpha <- 1-ci
+  
+  # display warning if using small sample size
+  if(nsamp < 100) warning(paste0("Bootstrapping with only ",nsamp," samples"))
 
   # if event value not provided, get stored value from fitted model
   if(missing(ev)) ev <- mdl$ev
@@ -124,15 +133,17 @@ boot_ci <- function(mdl, cov_f, cov_cf, ev, rp = NA, seed = 42, nsamp = 500, ci 
   f <- 0 # keep track of number of failures
   while(length(boot_res) < nsamp) {
     boot_df <- mdl$data[sample(1:nrow(mdl$data), replace = T),]
-    tryCatch({
-      boot_mdl <- refit(mdl, new_data = boot_df)
+    boot_mdl <- try(refit(mdl, new_data = boot_df))
+    
+    # check whether model fitting worked
+    if(inherits(boot_mdl,"try-error")) {
+      # increment failure counter
+      f <- f + 1
+    } else {
+      # add results to list & increment success counter
       boot_res[[i]] <- mdl_ests(boot_mdl, cov_f, cov_cf, ev = ev, rp = rp)
-      i <- i+1
-    },
-    error = function(cond) {
-      f <- f+1
-      return(NULL)
-    })
+      i <- i + 1
+    }
   }
   boot_res <- do.call("cbind",boot_res)
   if(return_sample) {
@@ -206,8 +217,10 @@ cmodel_results <- function(mdl, rp = 10, cov_f, cov_hist, cov_fut,
   #if(di_relative) { di_cnm <- "dI_rel" } else { di_cnm <- "dI_abs" }
 
   # get bootstrapped intervals, select only the elements of interest
-  ci_eval <- boot_ci(mdl_eval, cov_f = cov_f, cov_cf = cov_hist, ev = event_rl, rp = rp, nsamp = nsamp)[key_par,,drop = F]
-  ci_attr <- boot_ci(mdl_attr, cov_f = cov_f, cov_cf = cov_hist, ev = event_rl, rp = rp, nsamp = nsamp)
+  ci_eval <- boot_ci(mdl_eval, cov_f = cov_f, cov_cf = cov_hist, ev = event_rl, rp = rp, nsamp = nsamp, ci = ci)
+  ci_eval <- ci_eval[c(key_par, rownames(ci_eval)[grepl("corr", rownames(ci_eval))]),,drop = F]
+  
+  ci_attr <- boot_ci(mdl_attr, cov_f = cov_f, cov_cf = cov_hist, ev = event_rl, rp = rp, nsamp = nsamp, ci = ci)
   n_attr <- setNames(ci_attr["n",], paste0("attr_", c("nobs", "nsamp", "nfailed")))
   ci_attr <- ci_attr[grepl("PR|dI_abs|dI_rel", rownames(ci_attr)),]
 
@@ -230,7 +243,7 @@ cmodel_results <- function(mdl, rp = 10, cov_f, cov_hist, cov_fut,
     mdl_proj <- refit(mdl, new_data = df[df$year <= y_fut,])
 
     # bootstrap results
-    ci_proj <- boot_ci(mdl_proj, cov_f = cov_f, cov_cf = cov_fut, ev = event_rl, rp = rp, nsamp = nsamp)
+    ci_proj <- boot_ci(mdl_proj, cov_f = cov_f, cov_cf = cov_fut, ev = event_rl, rp = rp, nsamp = nsamp, ci = ci)
     n_proj <- setNames(ci_proj["n",], paste0("proj_", c("nobs", "nsamp", "nfailed")))
     ci_proj <- ci_proj[grepl("PR|dI_abs|dI_rel", rownames(ci_proj)),]
 
