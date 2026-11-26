@@ -35,14 +35,15 @@ mdl_ests <- function(mdl, cov_f, cov_cf, ev, rp = NA) {
     # if fixed RP given, use it to bootstrap the expected magnitude of the event value
     ev <- eff_return_level(mdl, rp, fixed_cov = cov_f)
   }
-  
+  ep <- 1/rp
+                                                                              
   # loop over counterfactual covariates (if necessary) & get PRs and intensity changes
   if(nrow(cov_cf) == 1) {
     changes <- c("PR" = prob_ratio(mdl, ev, cov_f, cov_cf),
                  "dI_abs" = tryCatch(int_change(mdl, rp, cov_f, cov_cf, relative = F), error = function(cond) {return(NA)}),
                  "dI_rel" = tryCatch(int_change(mdl, rp, cov_f, cov_cf, relative = T), error = function(cond) {return(NA)}),
                  "event_magnitude_cf" = tryCatch(eff_return_level(mdl, rp, fixed_cov = cov_cf), error = function(cond) {return(NA)}),
-                 "prob_cf" = tryCatch(map_to_u(mdl,ev,fixed_cov = cov_cf), error = function(cond) {return(NA)}),
+                 "ex_prob_cf" = tryCatch(map_to_u(mdl,ev,fixed_cov = cov_cf), error = function(cond) {return(NA)}),
                  "return_period_cf" = tryCatch(1/map_to_u(mdl,ev,fixed_cov = cov_cf), error = function(cond) {return(NA)}))
   } else {
     changes <- unlist(lapply(rownames(cov_cf), function(rnm) {
@@ -50,9 +51,9 @@ mdl_ests <- function(mdl, cov_f, cov_cf, ev, rp = NA) {
       di_abs <- tryCatch(int_change(mdl, rp, cov_f, cov_cf[rnm,,drop = F], relative = F), error = function(cond) {return(NA)})
       di_rel <- tryCatch(int_change(mdl, rp, cov_f, cov_cf[rnm,,drop = F], relative = T), error = function(cond) {return(NA)})
       event_magnitude_cf <- tryCatch(eff_return_level(mdl, rp, fixed_cov = cov_cf[rnm,,drop = F]), error = function(cond) {return(NA)})
-      prob_cf <- tryCatch(map_to_u(mdl,ev,fixed_cov = cov_cf[rnm,,drop = F]), error = function(cond) {return(NA)})
-      rp_cf <- 1/prob_cf
-      setNames(c(pr, di_abs, di_rel, event_magnitude_cf, prob_cf,rp), paste0(c("PR", "dI_abs", "dI_rel","event_magnitude","prob","return_period"), "_",rnm))
+      ex_prob_cf <- tryCatch(map_to_u(mdl,ev,fixed_cov = cov_cf[rnm,,drop = F]), error = function(cond) {return(NA)})
+      rp_cf <- 1/ex_prob_cf
+      setNames(c(pr, di_abs, di_rel, event_magnitude_cf, ex_prob_cf, rp_cf), paste0(c("PR", "dI_abs", "dI_rel","event_magnitude","ex_prob","return_period"), "_",rnm))
     }))
   }
   if(mdl$dist %in% c("norm_logt")) {
@@ -60,7 +61,7 @@ mdl_ests <- function(mdl, cov_f, cov_cf, ev, rp = NA) {
     # could also reverse transformation on model parameters here, if preferred
   }
   
-  return(c(mdl$par, "disp" = disp, "event_magnitude" = ev, "return_period" = rp, changes, "aic" = aic(mdl), rsquared(mdl)))
+  return(c(mdl$par, "disp" = disp, "event_magnitude" = ev,  "ex_prob" = ep, "return_period" = rp, changes, "aic" = aic(mdl), rsquared(mdl)))
 }
 
 
